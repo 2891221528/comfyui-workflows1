@@ -1,0 +1,6 @@
+settings.*
+profiles.*
+*.log
+__pycache__/
+*.png
+outputs/
