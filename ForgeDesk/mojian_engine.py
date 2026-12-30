@@ -8,10 +8,15 @@ from urllib.error import HTTPError
 
 from PIL import Image, ImageOps
 from PIL.PngImagePlugin import PngInfo
-HOME=Path(__file__).resolve().parent
+ASSETS=Path(__file__).resolve().parent
+FROZEN=getattr(sys,'frozen',False)
+HOME=Path(sys.executable).parent if FROZEN else ASSETS
+if FROZEN and not (HOME/'poses.csv').exists():
+ import shutil
+ shutil.copyfile(ASSETS/'poses.csv',HOME/'poses.csv')
 CFG=HOME/'settings.json'
 ROOT=Path(os.environ.get('FORGE_HOME',str(HOME.parent.parent if HOME.parent.name=="extensions" else HOME.parent)))
-DEFAULT=dict(forge=str(ROOT),actors='',scenes='',angles='',shuffle='',delay='0',subdir='',rotation='每组随机',seedmode='按主界面',port='7860',csv=str(ROOT/'styles.csv'),out=str(ROOT/'outputs'/'ForgeDesk'),fixed=[],pool=[],group='全部姿势',mode='分类随机',prompt='',negative='',amount='2',seed='-1',width='832',height='1000',steps='15',cfg='3.6',sampler='Euler a',scheduler='Karras',factor='1.5',up='Anime6B',refine=False,noise='0.30',hrsteps='7',hrcfg='4.5')
+DEFAULT=dict(keep_original=True,forge=str(ROOT),actors='',scenes='',angles='',shuffle='',delay='0',subdir='',rotation='每组随机',seedmode='按主界面',port='7860',csv=str(ROOT/'styles.csv'),out=str(ROOT/'outputs'/'ForgeDesk'),fixed=[],pool=[],group='全部姿势',mode='分类随机',prompt='',negative='',amount='2',seed='-1',width='832',height='1000',steps='15',cfg='3.6',sampler='Euler a',scheduler='Karras',factor='1.5',up='Anime6B',refine=False,noise='0.30',hrsteps='7',hrcfg='4.5')
 class LocalOnly(url.HTTPRedirectHandler):
  def redirect_request(self,*a,**kw):return None
 def call(port,path,payload=None):
@@ -103,7 +108,13 @@ def scale(im,c,log):
    with tempfile.TemporaryDirectory() as tmp:
     src=Path(tmp)/'source.png';dst=Path(tmp)/'up.png'
     im.save(src)
-    proc=subprocess.run([str(Path(c['forge'])/'python/python.exe') if (Path(c['forge'])/'python/python.exe').exists() else sys.executable,'-B',str(HOME/'upscale.py'),str(src),str(dst),str(model),str(f)],capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=600)
+    if FROZEN:
+     import ctypes
+     if not (Path(c['forge'])/'python/python.exe').exists():raise RuntimeError('请选择包含 python/python.exe 的 Forge 目录')
+     ctypes.windll.kernel32.SetDllDirectoryW(None)
+    try:proc=subprocess.run([str(Path(c['forge'])/'python/python.exe') if (Path(c['forge'])/'python/python.exe').exists() else sys.executable,'-B',str(ASSETS/'upscale.py'),str(src),str(dst),str(model),str(f)],capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=600)
+    finally:
+     if FROZEN:ctypes.windll.kernel32.SetDllDirectoryW(str(ASSETS))
     if proc.returncode:raise RuntimeError(proc.stderr.decode(errors='replace')[-230:])
     with Image.open(dst) as result:large=result.copy()
    if large.size!=size:raise ValueError(f'返回尺寸异常 {large.size}')
@@ -143,15 +154,27 @@ def run(c,s,paths,stop,emit):
    im=decode(r['images'][0]);detail=json.loads(r.get('info') or '{}')
    actual=detail.get('seed',seed)
    meta={'parameters':(detail.get('infotexts') or [im.info.get('parameters',p)])[0],'ForgeDesk':json.dumps(dict(styles=names,seed=actual,prompt=p,negative=n),ensure_ascii=False)}
-   output(im,'_原图')
+   deferred=factor>1 and not c.get('keep_original',True)
+   if not deferred:output(im,'_原图')
   else:
    with Image.open(job) as src:
     meta={'parameters':src.info.get('parameters',''),'source':Path(job).name}
     im=ImageOps.exif_transpose(src).convert('RGB')
-  if factor<=1 or stop.is_set():continue
-  big,method=scale(im,c,log)
-  meta['upscale']=f'{method} x{factor}'
-  output(big,'_'+method+'_'+str(factor)+'x')
+  if factor<=1 or stop.is_set():
+   if gen and deferred:output(im,'_原图')
+   continue
+  try:
+   big,method=scale(im,c,log)
+   if gen and deferred and method=='Lanczos' and c['up']!='本机 Lanczos':
+    output(im,'_原图')
+    deferred=False
+   meta['upscale']=f'{method} x{factor}'
+   output(big,'_'+method+'_'+str(factor)+'x')
+  except Exception:
+   if gen and deferred:
+    meta.pop('upscale',None)
+    output(im,'_原图')
+   raise
   if gen and c['refine'] and not stop.is_set():
    try:
     log('低降噪二次细化')

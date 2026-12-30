@@ -1,4 +1,17 @@
-# 墨笺 ForgeDesk
+# 墨笺 ForgeDesk · Windows 最终版
+
+[下载 Windows x64 单文件 EXE](https://github.com/2891221528/comfyui-workflows1/raw/refs/heads/forgedesk-dual/ForgeDesk.exe) · [下载双端完整包](https://github.com/2891221528/comfyui-workflows1/archive/refs/heads/forgedesk-dual.zip)
+
+## EXE 快速开始
+
+将 ForgeDesk.exe 放进 Forge 根目录下的 ForgeDesk 文件夹，确保该目录可写。升级时保留原有 settings.json、profiles.json 和 poses.csv。双击启动，其他安装位置可使用「高级自定义 → 选择 Forge 目录」。程序未做数字签名，下载后可用 PowerShell 的 Get-FileHash 核对 SHA256SUMS.txt。
+
+桌面版无需另装 Python。生成仍需开启 Forge 的 --api 服务。AI 放大使用 Forge 自带的 python/python.exe 及本地权重。单个 EXE 不安装网页标签页，网页端请下载完整包，解压后把含 scripts 的目录作为 extensions/ForgeDesk 安装。
+
+本版包含自动恢复、保存和载入 CSV 方案、编辑 LoRA 权重、另存和删除方案、可选保留原图。删除 CSV 方案前会备份。个人提示词、预览记录与设置保存在本机，请勿上传设置和备份文件。
+
+从源码构建可在项目目录运行 python -m PyInstaller --clean --noconfirm ForgeDesk.spec，需要 Python、Pillow、Tk 和 PyInstaller。
+## 源码运行说明
 
 在 Windows 上用本机 Forge 和 CSV 方案批量出图。使用当前模型，只连接 127.0.0.1，不修改 Forge 全局设置。无需打开聊天。
 
@@ -46,3 +59,4 @@
 
 ### 数据
 tags.gz 来源于 InkTags，含 Prompt All-in-One、a1111-sd-webui-tagcomplete 和 amenorira/danbooru-tags-data-zh 数据。详见 LICENSE-data.txt。私人配置、出图及模型不在包内。
+

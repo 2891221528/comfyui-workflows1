@@ -21,6 +21,8 @@ def catalog():
 
 class Picker:
     def __init__(self, app, key):
+        self.app,self.key=app,key
+        app._picker=self
         self.target = app.box[key]
         self.rows = catalog()
         negative = key == 'negative'
@@ -94,6 +96,21 @@ class Picker:
         w.bind('<Escape>',lambda e:w.destroy())
         w.bind('<Control-Return>',lambda e:self.apply())
         self.categories()
+        saved=app.drafts.get(key)
+        if saved:
+            self.group.set(saved['group'])
+            self.categories()
+            self.sub.set(saved['sub'])
+            self.query.set(saved['query'])
+            if self.timer:self.win.after_cancel(self.timer)
+            self.refresh()
+            self.move(saved['page'])
+            self.replace(saved['text'])
+        def closed(e):
+            if e.widget==w:
+                app._picker=None
+                app.drafts.pop(key,None)
+        w.bind('<Destroy>',closed)
         entry.focus_set()
 
     def categories(self,*args):

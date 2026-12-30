@@ -26,8 +26,29 @@ class Desk:
   self.gallery=[];self.index=-1
   self.ev=queue.Queue();self.stop=threading.Event();self.busy=False;self.s={}
   c=DEFAULT.copy()
-  try:c.update(json.loads(CFG.read_text('utf8')))
-  except (ValueError,OSError):pass
+  session={}
+  self._backup=CFG.with_suffix('.previous.json')
+  self._valid=False
+  for source in (CFG,self._backup):
+   try:
+    values=json.loads(source.read_text('utf-8-sig'))
+    if not isinstance(values,dict):continue
+    session=values.pop('_session',{})
+    c.update({k:v for k,v in values.items() if k in DEFAULT})
+    self._valid=source==CFG
+    break
+   except (ValueError,OSError):pass
+  self.drafts=session.get('drafts',{})
+  self._picker=None
+  self._last=None
+  self._error=False
+  self._geometry=session.get('geometry','')
+  if re.fullmatch(r'\d+x\d+[+-]\d+[+-]\d+',self._geometry):
+   width,height,x,y=map(int,re.findall(r'[+-]?\d+',self._geometry))
+   sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+   width=min(width,sw);height=min(height,sh-60)
+   root.geometry(f'{width}x{height}+{max(0,min(x,sw-width))}+{max(0,min(y,sh-height-42))}')
+  if session.get('zoom'):root.state('zoomed')
   ROOT=Path(c['forge']);self.pending=None
   self.v={k:(tk.BooleanVar(value=v) if type(v)==bool else tk.StringVar(value=v)) for k,v in c.items() if k not in ('fixed','pool')}
   self.v['search']=tk.StringVar()
@@ -91,12 +112,16 @@ class Desk:
   root.bind('<Control-f>',lambda e:search.focus_set())
   self.v['search'].trace_add('write',lambda *_:self.filter())
   listing(a,'all',8).bind('<Double-1>',lambda e:self.add('fixed'))
-  row=line(a);btn(row,'＋ 固定',lambda:self.add('fixed'));btn(row,'＋ 自选池',lambda:self.add('pool'));btn(row,'查看',self.inspect,side='right')
+  from style_editor import editor
+  row=line(a);btn(row,'＋ 固定',lambda:self.add('fixed'));btn(row,'＋ 自选池',lambda:self.add('pool'));btn(row,'查看',self.inspect,side='right');btn(row,'编辑',lambda:editor(self,'all'),side='right')
   for k,t in [('fixed','固定方案'),('pool','自选池')]:
-   row=line(a);label(row,t,TEXT,14,True);self.badges[k]=label(row,'',MINT);btn(row,'移除',lambda k=k:self.remove(k),side='right')
+   row=line(a);label(row,t,TEXT,14,True);self.badges[k]=label(row,'',MINT);btn(row,'移除',lambda k=k:self.remove(k),side='right');btn(row,'编辑',lambda k=k:editor(self,k),side='right')
    listing(a,k,2)
   from picker import Picker
-  btn(title(b,'02','提示词'),'复制到 SD WebUI',self.transfer,side='right',size=12)
+  head=title(b,'02','提示词')
+  btn(head,'复制到 SD WebUI',self.transfer,side='right',size=12)
+  btn(head,'保存为方案',self.save_style,side='right',size=12)
+  btn(head,'载入',self.load_style,side='right',size=12)
   for key,t,h,col in [('prompt','正向',2,MINT),('negative','反向',1,rose)]:
    bar=line(b,2);label(bar,'●  '+t,col,13,True)
    btn(bar,'词库',lambda key=key:Picker(self,key),size=12)
@@ -105,6 +130,12 @@ class Desk:
    x.insert('1.0',c[key]);x.pack(fill='both',expand=True,padx=3,pady=2);self.box[key]=x
   title(b,'03','生成参数')
   row=line(b);label(row,'模式',muted);field(row,'mode',7,['分类随机','自选随机','自选顺序','仅固定'],True);self.group=field(row,'group',7,['全部姿势'],True)
+  def sync_group(*_):
+   if self.v['mode'].get()=='分类随机':
+    if not self.group.winfo_manager():self.group.pack(side='left',padx=3,fill='x',expand=True)
+   else:self.group.pack_forget()
+  self.v['mode'].trace_add('write',sync_group)
+  sync_group()
   def slider(parent,title,key,low,high,step):
    cell=tk.Frame(parent,bg=PANEL);cell.pack(side='left',expand=True,fill='x')
    label(cell,title,muted,12)
@@ -126,7 +157,7 @@ class Desk:
   row=line(b,1);slider(row,'宽','width',256,2048,8);slider(row,'高','height',256,2048,8)
   row=line(b,1);slider(row,'步数','steps',1,100,1);slider(row,'CFG','cfg',.1,30,.1)
   row=line(b,1);label(row,'采样',muted);self.sampler=field(row,'sampler',13,SAMPLERS,True);self.scheduler=field(row,'scheduler',11,SCHEDULES,True)
-  label(title(b,'04','高清放大'),'保留原图',gold,12,False,'right')
+  tk.Checkbutton(title(b,'04','高清放大'),text='保留原图',variable=self.v['keep_original'],bg=PANEL,fg=gold,selectcolor=FIELD,activebackground=PANEL,activeforeground=MINT,bd=0).pack(side='right')
   row=line(b,1);field(row,'up',12,['Anime6B','4x-UltraSharp','本机 Lanczos'],True);slider(row,'倍率','factor',1,4,.05)
   row=line(b,1);tk.Checkbutton(row,text='二次细化',font=('Microsoft YaHei UI',-13),variable=self.v['refine'],bg=PANEL,fg=gold,selectcolor=FIELD,activebackground=PANEL,activeforeground=MINT,bd=0,padx=0).pack(side='left')
   slider(row,'降噪','noise',.01,1,.01)
@@ -147,7 +178,28 @@ class Desk:
   self.logs=tk.Text(d,width=15,height=6,bg=FIELD,fg='#adbfce',relief='flat',wrap='char',font=('Microsoft YaHei UI',-12),padx=8,pady=6,spacing3=4)
   self.logs.pack(fill='x',padx=3,pady=(7,3))
   self.tick()
-  self.reload();root.protocol('WM_DELETE_WINDOW',self.close);root.after(180,self.drain);root.after(350,self.check)
+  self.reload()
+  self.v['search'].set(session.get('search',''))
+  self.pending=session.get('pending')
+  self.gallery=[f for f in session.get('gallery',[]) if Path(f).is_file()]
+  if self.gallery:
+   self.nav.pack(fill='x',pady=2,after=self.preview)
+   self.show_image(self.gallery.index(session['last']) if session.get('last') in self.gallery else -1)
+  if session.get('busy'):self.log('上次任务未正常结束，请查看图库。未自动重新生成。')
+  if self.drafts:self.log('检测到未写入的词库草稿，打开对应词库即可恢复。')
+  if session and not self._valid:self.log('已从上一份备份恢复设置')
+  def restore_view():
+   for k,view in session.get('views',{}).items():
+    if k in self.lists:
+     a=self.lists[k]
+     for i in view[1]:
+      if i<a.size():a.selection_set(i)
+     a.yview_moveto(view[0])
+    elif k in self.box:
+     self.box[k].mark_set('insert',view[1]);self.box[k].yview_moveto(view[0])
+  root.after_idle(restore_view)
+  root.after(300,self.autosave)
+  root.protocol('WM_DELETE_WINDOW',self.close);root.after(180,self.drain);root.after(350,self.check)
  def tick(self):
   for k,a in self.lists.items():
    if k!='all':self.badges[k].config(text=str(a.size()))
@@ -198,8 +250,46 @@ class Desk:
   for k,t in self.box.items():c[k]=t.get('1.0','end-1c').strip()
   for k in ['fixed','pool']:c[k]=list(self.lists[k].get(0,'end'))
   return c
+ def snapshot(self):
+  c=self.settings()
+  for key,t in self.box.items():c[key]=t.get('1.0','end-1c')
+  if self.root.state()=='normal':self._geometry=self.root.geometry()
+  if self._picker and self._picker.win.winfo_exists():
+   x=self._picker
+   self.drafts[x.key]=dict(text=x.draft.get('1.0','end-1c'),query=x.query.get(),group=x.group.get(),sub=x.sub.get(),page=x.page)
+  views={k:[t.yview()[0],t.index('insert')] for k,t in self.box.items()}
+  views.update({k:[a.yview()[0],list(a.curselection())] for k,a in self.lists.items()})
+  c['_session']=dict(geometry=self._geometry,zoom=self.root.state()=='zoomed',views=views,
+    search=self.v['search'].get(),gallery=self.gallery.copy(),last=getattr(self,'last',''),
+    drafts=self.drafts.copy(),busy=self.busy,pending=self.pending if self.pending and self.pending[0]==self.settings() else None)
+  return c
+ def write_session(self):
+  import tempfile
+  data=self.snapshot()
+  if data==self._last:return
+  def atomic(path,raw):
+   with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+    tmp=Path(f.name)
+    f.write(raw);f.flush();os.fsync(f.fileno())
+   try:tmp.replace(path)
+   finally:tmp.unlink(missing_ok=True)
+  if self._valid and CFG.exists():
+   raw=CFG.read_bytes()
+   try:json.loads(raw.decode('utf-8-sig'))
+   except ValueError:pass
+   else:atomic(self._backup,raw)
+  atomic(CFG,json.dumps(data,ensure_ascii=False,indent=2).encode('utf8'))
+  self._last=data;self._valid=True
+  if self._error:self.log('自动保存已恢复')
+  self._error=False
+ def autosave(self):
+  try:self.write_session()
+  except Exception as e:
+   if not self._error:self.log('自动保存失败：'+str(e))
+   self._error=True
+  finally:self.root.after(300,self.autosave)
  def persist(self):
-  c=self.settings();tmp=CFG.with_suffix('.tmp');tmp.write_text(json.dumps(c,ensure_ascii=False,indent=2),'utf8');tmp.replace(CFG);self.log('已保存设置');return c
+  self.write_session();self.log('已保存设置');return self.settings()
  def log(self,t):
   m=re.match(r'\[(\d+)/(\d+)\]',str(t))
   if m:
@@ -235,6 +325,53 @@ class Desk:
  def remove(self,k):
   a=self.lists[k]
   for i in reversed(a.curselection()):a.delete(i)
+ def save_style(self):
+  from tkinter import simpledialog
+  import tempfile,shutil
+  p=Path(self.v['csv'].get())
+  pos,neg=(self.box[k].get('1.0','end-1c').strip() for k in ('prompt','negative'))
+  if not (pos or neg):return messagebox.showinfo('保存方案','请先填写正向或反向提示词。')
+  name=simpledialog.askstring('保存为 CSV 方案',f'方案名称（例如 Mika）\n仅保存当前正向和反向输入框，不包含固定方案或自选池。\n写入 {p}',parent=self.root)
+  if not name:return
+  name=name.strip()
+  try:
+   if not name or name.startswith('#') or '\n' in name or '\r' in name:raise ValueError('请使用有效的单行名称')
+   if p.suffix.lower()!='.csv':raise ValueError('请先选择 CSV 文件')
+   raw=p.read_bytes() if p.exists() else b''
+   if raw and name in readstyles(p):raise ValueError('已有同名方案，请换一个名称。原方案未被覆盖。')
+   cols=['name','prompt','negative_prompt']
+   if raw:
+    rows=csv.reader(io.StringIO(raw.decode('utf-8-sig'),newline=''))
+    header=next(rows,[])
+    if not set(cols)<=set(header):raise ValueError('当前 CSV 缺少 name、prompt 或 negative_prompt 列')
+    if any(row and row[header.index('name'):header.index('name')+1]==[name] for row in rows):raise ValueError('方案名称已存在')
+   else:header=cols
+   buf=io.StringIO(newline='')
+   writer=csv.DictWriter(buf,fieldnames=header)
+   if not raw:writer.writeheader()
+   writer.writerow(dict(name=name,prompt=pos,negative_prompt=neg))
+   data=raw+(b'\r\n' if raw and not raw.endswith((b'\r',b'\n')) else b'')+buf.getvalue().encode('utf8' if raw else 'utf-8-sig')
+   with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as tmp:
+    tmp.write(data)
+   temp=Path(tmp.name)
+   try:
+    if (p.read_bytes() if p.exists() else b'')!=raw:raise ValueError('词库有更新，请重试')
+    if raw:shutil.copyfile(p,p.with_suffix('.csv.before-save.bak'))
+    temp.replace(p)
+   finally:temp.unlink(missing_ok=True)
+   self.reload();self.v['search'].set(name)
+   a=self.lists['all'];i=a.get(0,'end').index(name);a.selection_set(i);a.see(i)
+   self.log('已保存方案 · '+name+'  →  '+str(p))
+  except Exception as ex:messagebox.showerror('保存方案',str(ex),parent=self.root)
+ def load_style(self):
+  a=self.lists['all']
+  if len(a.curselection())!=1:return messagebox.showinfo('载入方案','请在方案库选中一条方案')
+  name=a.get(a.curselection()[0])
+  if any(x.get('1.0','end-1c').strip() for x in self.box.values()) and not messagebox.askyesno('载入方案',f'用「{name}」替换当前正向和反向提示词？'):return
+  for key,val in zip(('prompt','negative'),self.s[name]):
+   x=self.box[key];x.edit_separator();x.delete('1.0','end');x.insert('1.0',val);x.edit_separator()
+  self.pending=None
+
  def inspect(self):
   a=self.lists['all']
   if a.curselection():
@@ -369,10 +506,24 @@ class Desk:
   finally:self.root.after(180,self.drain)
  def close(self):
   if self.busy:self.cancel();self.log('请等当前步骤结束后再关闭');return
-  self.persist();self.root.destroy()
+  try:self.persist()
+  except Exception as e:
+   if not messagebox.askyesno('未能保存',str(e)+'，仍要退出吗？'):return
+  self.root.destroy()
 if __name__=='__main__':
  try:
-  root=tk.Tk();Desk(root);root.mainloop()
+  root=tk.Tk()
+  if '--self-test' in sys.argv:
+   root.withdraw()
+   Desk.check=lambda self:None
+   app=Desk(root)
+   import picker,style_editor
+   assert len(picker.catalog())>100000 and app.s
+   root.update()
+   (HOME/'self-test.txt').write_text(str(len(app.s))+' / '+str(len(picker.catalog())))
+   root.destroy()
+  else:
+   Desk(root);root.mainloop()
  except Exception:
   (HOME/'error.log').write_text(traceback.format_exc(),'utf8');raise
 
