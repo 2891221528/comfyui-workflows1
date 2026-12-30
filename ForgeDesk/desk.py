@@ -255,9 +255,11 @@ class Desk:
   for k,t in [('fixed','固定方案'),('pool','自选池')]:
    row=line(a);label(row,t,TEXT,14,True);self.badges[k]=label(row,'',MINT);btn(row,'移除',lambda k=k:self.remove(k),side='right')
    listing(a,k,2)
+  from picker import Picker
   title(b,'02','提示词')
-  for key,t,h,col in [('prompt','正向',3,MINT),('negative','反向',2,rose)]:
+  for key,t,h,col in [('prompt','正向',2,MINT),('negative','反向',2,rose)]:
    bar=line(b,2);label(bar,'●  '+t,col,13,True)
+   btn(bar,'词库',lambda key=key:Picker(self,key),size=12)
    count=label(bar,'',muted,12,False,'right');self.badges[key]=count
    x=tk.Text(b,height=h,width=15,bg=FIELD,fg=TEXT,insertbackground=MINT,relief='flat',wrap='word',padx=9,pady=6,spacing2=3,undo=True,highlightthickness=1,highlightbackground='#2a3745',highlightcolor=col)
    x.insert('1.0',c[key]);x.pack(fill='both',expand=True,padx=3,pady=2);self.box[key]=x
@@ -491,3 +493,4 @@ if __name__=='__main__':
   root=tk.Tk();Desk(root);root.mainloop()
  except Exception:
   (HOME/'error.log').write_text(traceback.format_exc(),'utf8');raise
+
