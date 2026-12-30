@@ -35,3 +35,14 @@
 点输入框旁的「词库」，按分类、子分组筛选，或输入中英文和别名搜索。反向入口默认显示反向提示词，也可切换至全部标签。选择「CSV 方案」时只读当前方向的非空列，带 {prompt} 的方案会包裹当前草稿。写入后会保存为普通提示词，避免再把相同方案加到固定列表。
 
 点词卡追加，支持撤销选词和直接编辑草稿。Ctrl + Enter 写入当前框，Esc 放弃。首次打开需载入 tags.gz，搜索完全离线。词库含成人向文字标签。数据与本仓库 InkTags 词库一致，含 Prompt All-in-One、TagComplete 和 [中文标签库](https://github.com/amenorira/danbooru-tags-data-zh)，保留[数据许可](LICENSE-data.txt)。
+## Forge 网页导入
+将 forge-extension 文件夹复制到 Forge 的 extensions 目录并命名为 forgedesk-import，重启 Forge。墨笺中点「复制到 SD WebUI」，文生图页点「从墨笺导入」。只传首张参数，二次细化开启且倍率大于 1 时附带高清参数。浏览器不允许读取剪贴板时可粘贴到正向框并点读取参数。
+
+## 双端版安装与使用
+
+把完整目录放在 Forge 根目录的 extensions/ForgeDesk 下，重启带 --api 的 Forge，进入顶部「墨笺」。桌面版可从同一目录运行启动墨笺.cmd，也可单独放在 Forge 根目录下的 ForgeDesk。桌面端和网页端共用同版引擎、模型目录、CSV 和词库。桌面设置与网页临时选择相互独立。请仅在可信的本机环境使用，无需对外开放端口。默认访问本机 7860，使用自定义端口时请明确传 --port。
+
+网页支持正反向词库、固定和随机方案、组合遍历、预览、批量生成、高清放大与细化。预览后保持设置不变可复用抽取结果。批次完成后显示最近 12 张，全部文件保存在 outputs/ForgeDesk。启动后新增的 CSV 方案需重新载入 Forge 界面。桌面端另有配置库和多文件放大。可选的 forge-extension 目录只用于把桌面参数复制到原生文生图页面，使用独立墨笺标签无需再安装它。
+
+### 数据
+tags.gz 来源于 InkTags，含 Prompt All-in-One、a1111-sd-webui-tagcomplete 和 amenorira/danbooru-tags-data-zh 数据。详见 LICENSE-data.txt。私人配置、出图及模型不在包内。
